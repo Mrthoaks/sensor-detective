@@ -349,6 +349,6 @@ function restart() {
   if (mode === "ws") { Object.assign(ws, { found: {}, score: 0, hints: {}, start: null, end: null, anchor: null, drag: null, sel: [], revealed: false }); renderWS(); }
   else { clearInterval(mm.timer); mm.started = false; renderMM(); }
 }
-renderWS();
+if (location.hash === "#memory") setMode("us"); else renderWS();
 </script>
 <script src="../scores.js"></script>
