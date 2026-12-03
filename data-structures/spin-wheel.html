@@ -174,7 +174,7 @@ async function loadRoster() {
   if (!window.Scores || !Scores.enabled) { $("status").textContent = "Leaderboard not connected: add names by hand below."; $("status").className = "status warn"; return; }
   try {
     const rows = await Scores.list();
-    const ds = ["ds-join", "architect", "ds-wordsearch", "ds-unscramble", "ds-oddone"];
+    const ds = ["ds-join", "architect", "ds-wordsearch", "ds-unscramble", "ds-memory", "ds-oddone"];
     const first = {};
     rows.filter(r => Number(r[0]) >= st.since && ds.includes(r[1]) && String(r[2] || "").trim())
       .forEach(r => { const k = low(r[2]); if (!(k in first) || Number(r[0]) < first[k][0]) first[k] = [Number(r[0]), String(r[2]).trim()]; });
