@@ -50,7 +50,7 @@ a.card:hover { border-color: #2f8f7f; transform: translateY(-2px); }
   </header>
 
   <div class="panel name">
-    <label for="nm">Your name for the leaderboard</label>
+    <label for="nm">Type your name (it goes on the leaderboard and the 🎡 Spin the Wheel)</label>
     <input id="nm" maxlength="24" placeholder="Your name" autocomplete="off">
     <p id="hint"></p>
   </div>
@@ -86,26 +86,13 @@ function get() { try { return localStorage.getItem("sd-player") || ""; } catch (
 function set(v) { try { localStorage.setItem("sd-player", v); } catch (e) {} }
 function update() {
   const ok = nm.value.trim().length > 0;
-  cards.querySelectorAll("a.card:not(.free)").forEach(c => c.classList.toggle("off", !ok));
-  hint.textContent = ok ? `Playing as ${nm.value.trim()}.` : "Enter your name to unlock the scored games.";
+  cards.querySelectorAll("a.card").forEach(c => c.classList.toggle("off", !ok));
+  hint.textContent = ok ? `Playing as ${nm.value.trim()}. Your name will be on the leaderboard and the 🎡 Spin the Wheel line-up.` : "Type your name to unlock the games.";
 }
 nm.value = get();
 nm.oninput = () => { set(nm.value.trim().slice(0, 24)); update(); };
 update();
 
-/* check-in: the first time a student starts a game today, their name joins the Spin the Wheel line-up */
-cards.addEventListener("click", async e => {
-  const a = e.target.closest("a.card");
-  const name = nm.value.trim();
-  if (!a || !name || !window.Scores || !Scores.enabled) return;
-  const today = new Date().toDateString(), key = "ds-checkin";
-  let done = ""; try { done = localStorage.getItem(key) || ""; } catch (x) {}
-  if (done === today + "|" + name.toLowerCase()) return;
-  e.preventDefault();
-  try { localStorage.setItem(key, today + "|" + name.toLowerCase()); } catch (x) {}
-  await Promise.race([Scores.submit("ds-join", 0, "started " + a.querySelector("h2").textContent, name), new Promise(r => setTimeout(r, 1500))]);
-  location.href = a.href;
-});
 </script>
 <script src="../scores.js"></script>
 </body>

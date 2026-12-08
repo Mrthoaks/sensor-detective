@@ -150,7 +150,8 @@ const ALL = GROUPS.flatMap(g => g.terms.map(t => ({ w: t[0], ic: t[1], mean: t[2
 const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
 let st = { groups: GROUPS.map(g => g.id), done: [], hist: [], queue: [], finished: [], cur: "", left: SPINS, remove: true, sound: true, since: 0 };
 try { const raw = store.get(KEY); if (raw) st = Object.assign(st, JSON.parse(raw)); } catch (e) {}
-if (!st.since) st.since = startOfToday();
+/* a new day starts a fresh line-up (yesterday's names don't carry over) */
+if (st.day !== startOfToday()) Object.assign(st, { day: startOfToday(), since: startOfToday(), queue: [], finished: [], cur: "", left: SPINS, hist: [] });
 let sound = st.sound !== false;
 function save() { st.sound = sound; store.set(KEY, JSON.stringify(st)); }
 function startOfToday() { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); }
@@ -176,8 +177,11 @@ async function loadRoster() {
     const rows = await Scores.list();
     const ds = ["ds-join", "architect", "ds-wordsearch", "ds-unscramble", "ds-memory", "ds-oddone"];
     const first = {};
-    rows.filter(r => Number(r[0]) >= st.since && ds.includes(r[1]) && String(r[2] || "").trim())
-      .forEach(r => { const k = low(r[2]); if (!(k in first) || Number(r[0]) < first[k][0]) first[k] = [Number(r[0]), String(r[2]).trim()]; });
+    /* the sheet may store the time as a number (ms) or as a date: accept both */
+    const when = v => { const n = Number(v); if (!isNaN(n) && n > 1e11) return n; const d = Date.parse(v); return isNaN(d) ? NaN : d; };
+    const since = Math.max(st.since || 0, startOfToday());
+    rows.map(r => [when(r[0]), r]).filter(([w, r]) => (isNaN(w) || w >= since) && ds.includes(String(r[1])) && String(r[2] || "").trim())
+      .forEach(([w, r]) => { const k = low(r[2]), tw = isNaN(w) ? 0 : w; if (!(k in first) || tw < first[k][0]) first[k] = [tw, String(r[2]).trim()]; });
     const before = st.queue.length;
     Object.values(first).sort((a, b) => a[0] - b[0]).forEach(([, n]) => addToQueue(n));
     if (!st.cur && st.queue.length) { st.cur = nextName(); st.left = SPINS; }
@@ -336,7 +340,7 @@ let resetArmed = false;
 function resetClass(b) {
   if (!resetArmed) { resetArmed = true; b.textContent = "Click again to clear"; setTimeout(() => { resetArmed = false; b.textContent = "New class (clear line-up & history)"; }, 3000); return; }
   resetArmed = false;
-  Object.assign(st, { hist: [], queue: [], finished: [], cur: "", left: SPINS, done: [], since: Date.now() });
+  Object.assign(st, { hist: [], queue: [], finished: [], cur: "", left: SPINS, done: [], since: Date.now(), day: startOfToday() });
   save(); ITEMS = items(); angle = 0; setRot(); draw(); renderSide(); loadRoster();
   b.textContent = "New class (clear line-up & history)";
 }
@@ -357,7 +361,7 @@ function renderSide() {
   $("spinbtn").textContent = !ITEMS.length ? "No words left" : st.left <= 0 ? "No spins left" : "🎡 SPIN";
   const q = st.queue.map((n, i) => ({ n, i })), cur = low(st.cur);
   $("queue").innerHTML = q.length ? q.map(({ n, i }) => `<li class="${low(n) === cur ? "cur" : isFinished(n) ? "done" : ""}"><span class="n">${i + 1}</span>${esc(n)}${low(n) === cur ? " 🎤" : ""}<button onclick="removeName(${i})" aria-label="Remove ${esc(n)}" title="Remove">✕</button></li>`).join("")
-    : `<li style="color:#6f8794">No names yet. Names appear here as students start the games.</li>`;
+    : `<li style="color:#6f8794">No names yet. Students appear here as they type their name and open a Data Structures game.</li>`;
   $("chips").innerHTML = GROUPS.map(g => `<button class="chip" style="--c:${g.color}" aria-pressed="${st.groups.includes(g.id)}" onclick="toggleGroup('${g.id}')">${g.name}</button>`).join("");
   $("count").textContent = `${ITEMS.length} words on the wheel · ${st.done.length} explained and removed`;
   $("hist").innerHTML = st.hist.length ? st.hist.map(h => `<li><span>${esc(h.n)}</span><b>${esc(h.w)}</b><span class="${h.ok ? "ok" : ""}">${h.ok ? "✅" : "·"}</span></li>`).join("") : `<li style="color:#6f8794">No spins yet.</li>`;
