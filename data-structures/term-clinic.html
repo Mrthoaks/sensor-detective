@@ -54,6 +54,12 @@ button:focus-visible { outline: 3px solid #172033; outline-offset: 3px; }
 .song.big li { padding: 4px 8px; border-radius: 8px; }
 .song.big li.on { background: #ffe9a8; }
 .song .play { margin-left: auto; border: 2px solid var(--c); background: white; color: #172033; border-radius: 30px; padding: 6px 12px; font: bold 13px Arial; cursor: pointer; }
+.song .play.on { background: var(--c); color: white; }
+.song .play + .play { margin-left: 6px; }
+.singbar { display: flex; gap: 10px; justify-content: center; align-items: center; flex-wrap: wrap; margin: 0 0 16px; }
+.singbar label { font: bold 14px Arial; color: #5d6678; display: flex; gap: 6px; align-items: center; cursor: pointer; }
+.singbar input { width: 18px; height: 18px; accent-color: #c4932f; }
+.countin { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none; z-index: 50; font: bold 160px Arial; color: #c4932f; text-shadow: 0 8px 30px rgba(0,0,0,.2); }
 .sing-intro { text-align: center; color: #5d6678; line-height: 1.6; max-width: 680px; margin: 10px auto 18px; }
 @media (max-width: 520px) { h1 { font-size: 28px; } .grid { grid-template-columns: 1fr 1fr; } .face { padding: 12px; } .back-face { font-size: 12.5px; } }
 @media (prefers-reduced-motion: reduce) { .inner { transition: none; } }
@@ -75,11 +81,11 @@ button:focus-visible { outline: 3px solid #172033; outline-offset: 3px; }
 <script>
 const GROUPS = window.DS_GROUPS, SONGS = window.DS_SONGS, CHANT = window.DS_CHANT;
 const bar = document.getElementById("bar"), groupsEl = document.getElementById("groups");
-let filter = "all", karaoke = null;
+let filter = "all", karaoke = null, slow = false;
 function songHTML(id, g, big) {
   const s = SONGS[id];
   return `<div class="song${big ? " big" : ""}" style="--c:${g ? g.color : "#c4932f"}" data-song="${id}">
-    <div class="hd"><b>🎵 ${s.title}</b><span class="tune">Tune: ${s.tune}</span>${big ? `<button class="play" onclick="readAlong('${id}')">▶ Read along</button>` : ""}</div>
+    <div class="hd"><b>🎵 ${s.title}</b><span class="tune">Tune: ${s.tune}</span><button class="play" id="pl-${id}" onclick="toggleSing('${id}')">▶ Play &amp; sing</button>${big ? `<button class="play" onclick="readAlong('${id}')">Read along (no music)</button>` : ""}</div>
     <ol>${s.lines.map(l => `<li>${l}</li>`).join("")}</ol></div>`;
 }
 function renderBar() {
@@ -88,7 +94,7 @@ function renderBar() {
     const b = document.createElement("button");
     b.textContent = g.name; b.setAttribute("aria-pressed", filter === g.id);
     if (g.id === "sing") b.className = "sing";
-    b.onclick = () => { filter = g.id; stopKaraoke(); renderBar(); renderGroups(); };
+    b.onclick = () => { filter = g.id; stopKaraoke(); stopSing(); renderBar(); renderGroups(); };
     bar.appendChild(b);
   });
   document.getElementById("tools").style.visibility = filter === "sing" ? "hidden" : "visible";
@@ -96,9 +102,9 @@ function renderBar() {
 function renderGroups() {
   groupsEl.innerHTML = "";
   if (filter === "sing") {
-    groupsEl.innerHTML = `<p class="sing-intro">Project this on the board and sing or chant together. Press <b>▶ Read along</b> to highlight one line at a time.</p>` +
+    groupsEl.innerHTML = `<p class="sing-intro">Project this on the board, turn the sound up and press <b>▶ Play &amp; sing</b>. After a 4-beat count-in the tune plays and each line lights up when it's time to sing it.</p><div class="singbar"><label><input type="checkbox" id="slow" ${slow ? "checked" : ""} onchange="slow=this.checked"> 🐢 Slower tempo (first time through)</label></div>` +
       GROUPS.map(g => songHTML(g.id, g, true)).join("") +
-      `<div class="song big" style="--c:#c4932f" data-song="chant"><div class="hd"><b>📣 ${CHANT.title}</b><button class="play" onclick="readAlong('chant')">▶ Read along</button></div><ol>${CHANT.lines.map(l => `<li>${l}</li>`).join("")}</ol></div>`;
+      `<div class="song big" style="--c:#c4932f" data-song="chant"><div class="hd"><b>📣 ${CHANT.title}</b><button class="play" id="pl-chant" onclick="toggleSing('chant')">▶ Play &amp; chant</button></div><ol>${CHANT.lines.map(l => `<li>${l}</li>`).join("")}</ol></div>`;
     return;
   }
   GROUPS.filter(g => filter === "all" || g.id === filter).forEach(g => {
@@ -125,11 +131,95 @@ function renderGroups() {
 }
 function stopKaraoke() { if (karaoke) clearInterval(karaoke); karaoke = null; document.querySelectorAll(".song li.on").forEach(l => l.classList.remove("on")); }
 function readAlong(id) {
-  stopKaraoke();
+  stopKaraoke(); stopSing();
   const lis = [...document.querySelectorAll(`.song[data-song="${id}"] li`)];
   let i = 0;
   const step = () => { lis.forEach(l => l.classList.remove("on")); if (i >= lis.length) return stopKaraoke(); lis[i].classList.add("on"); lis[i].scrollIntoView({ block: "center", behavior: "smooth" }); i++; };
   step(); karaoke = setInterval(step, 3200);
+}
+/* =====================================================================
+   PLAY & SING: traditional (public-domain) tunes synthesised in the browser.
+   Notes are "midi:beats" (60 = middle C). Each lyric line gets one musical phrase.
+   ===================================================================== */
+const P = s => s.trim().split(/\s+/).map(x => { const [n, b] = x.split(":"); return [+n, b ? +b : 1]; });
+const ROW1 = "60 60 60:.75 62:.25 64 64:.75 62:.25 64:.75 65:.25 67:2";
+const ROW2 = "72:.333 72:.333 72:.334 67:.333 67:.333 67:.334 64:.333 64:.333 64:.334 60:.333 60:.333 60:.334 67:.75 65:.25 64:.75 62:.25 60:2";
+const TW_A1 = "60 60 67 67 69 69 67:2", TW_A2 = "65 65 64 64 62 62 60:2", TW_B = "67 67 65 65 64 64 62:2";
+const FJ1 = "60 62 64 60 60 62 64 60", FJ2 = "64 65 67:2 64 65 67:2", FJ3 = "67:.5 69:.5 67:.5 65:.5 64 60 67:.5 69:.5 67:.5 65:.5 64 60", FJ4 = "60 55 60:2 60 55 60:2";
+const OM1 = "67 67 67 62 64 64 62:2 71 71 69 69 67:2", OM2 = "62:.5 62:.5 67 67 67 62 64 64 62:2 71 71 69 69 67:2";
+const OM3 = "62:.5 62:.5 67 67 67:2 62:.5 62:.5 67 67 67:2", OM4 = "67:.5 67:.5 67 67:.5 67:.5 67 67:.5 67:.5 67:.5 67:.5 67 67";
+const LB1 = "67:1.5 69:.5 67 65 64 65 67:2 62 64 65:2 64 65 67:2", LB2 = "67:1.5 69:.5 67 65 64 65 67:2 62:2 67:2 64 60:3";
+const MUSIC = {
+  models: { bpm: 104, lines: [ROW1, ROW2, ROW1, ROW2] },
+  types: { bpm: 100, lines: [TW_A1, TW_A2, TW_B, TW_B, TW_A1, TW_A2] },
+  rel: { bpm: 112, lines: [FJ1, FJ2, FJ3, FJ4, FJ1 + " " + FJ2] },
+  fmt: { bpm: 84, beat: [1, 1, 1, 1, 2, 2] },
+  surf: { bpm: 116, lines: [OM1, OM2, OM3, OM4, OM1, OM1] },
+  find: { bpm: 108, lines: [LB1, LB2, LB1, LB2, LB1, LB2] },
+  chant: { bpm: 84, beat: [2, 2] }
+};
+let AC = null, singing = null;
+function audio() { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === "suspended") AC.resume(); return AC; }
+function track(n) { singing && singing.nodes.push(n); return n; }
+function tone(t, midi, dur, vol = .22) {
+  const a = audio(), o = track(a.createOscillator()), g = a.createGain();
+  o.type = "triangle"; o.frequency.value = 440 * Math.pow(2, (midi - 69) / 12);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .02);
+  g.gain.setValueAtTime(vol, t + Math.max(.04, dur * .75)); g.gain.linearRampToValueAtTime(0, t + dur * .95);
+  o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur);
+}
+function kick(t, vol = .8) {
+  const a = audio(), o = track(a.createOscillator()), g = a.createGain();
+  o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(42, t + .18);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + .25);
+  o.connect(g).connect(a.destination); o.start(t); o.stop(t + .26);
+}
+function clap(t, vol = .7) {
+  const a = audio(), len = Math.floor(a.sampleRate * .18), buf = a.createBuffer(1, len, a.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+  const src = track(a.createBufferSource()), f = a.createBiquadFilter(), g = a.createGain();
+  src.buffer = buf; f.type = "bandpass"; f.frequency.value = 1400; f.Q.value = .8; g.gain.value = vol;
+  src.connect(f).connect(g).connect(a.destination); src.start(t);
+}
+function click(t, hi) { tone(t, hi ? 84 : 79, .08, .3); }
+function lines(id) { return [...document.querySelectorAll(`.song[data-song="${id}"] li`)]; }
+function stopSing() {
+  if (!singing) return;
+  singing.timers.forEach(clearTimeout);
+  singing.nodes.forEach(n => { try { n.stop(); } catch (e) {} });
+  lines(singing.id).forEach(l => l.classList.remove("on"));
+  const b = document.getElementById("pl-" + singing.id); if (b) { b.classList.remove("on"); b.innerHTML = singing.id === "chant" ? "▶ Play &amp; chant" : "▶ Play &amp; sing"; }
+  const c = document.querySelector(".countin"); if (c) c.remove();
+  singing = null;
+}
+function toggleSing(id) {
+  const was = singing && singing.id;
+  stopSing(); stopKaraoke();
+  if (was === id) return;
+  const m = MUSIC[id], a = audio(), beat = 60 / m.bpm * (slow ? 1.3 : 1);
+  singing = { id, timers: [], nodes: [] };
+  const b = document.getElementById("pl-" + id); if (b) { b.classList.add("on"); b.textContent = "⏹ Stop"; }
+  const lis = lines(id), t0 = a.currentTime + .25, at = (t, fn) => singing.timers.push(setTimeout(fn, Math.max(0, (t - a.currentTime) * 1000)));
+  /* count-in: 1-2-3-4 */
+  const box = document.createElement("div"); box.className = "countin"; document.body.appendChild(box);
+  for (let k = 0; k < 4; k++) { const t = t0 + k * beat; click(t, k === 0); at(t, () => { box.textContent = 4 - k; }); }
+  let t = t0 + 4 * beat;
+  at(t, () => box.remove());
+  const show = i => () => { lis.forEach(l => l.classList.remove("on")); if (lis[i]) { lis[i].classList.add("on"); lis[i].scrollIntoView({ block: "center", behavior: "smooth" }); } };
+  if (m.beat) {
+    m.beat.forEach((bars, i) => {
+      at(t, show(i));
+      for (let k = 0; k < bars; k++) { kick(t); kick(t + beat); clap(t + 2 * beat); t += 4 * beat; }
+    });
+  } else {
+    m.lines.forEach((ln, i) => {
+      at(t, show(i));
+      const notes = P(ln), total = notes.reduce((s, n) => s + n[1], 0);
+      for (let k = 0; k < Math.ceil(total); k++) kick(t + k * beat, k % 2 ? .25 : .4);
+      notes.forEach(([n, d]) => { tone(t, n, d * beat); t += d * beat; });
+    });
+  }
+  at(t + .4, stopSing);
 }
 document.getElementById("flipAll").onclick = () => document.querySelectorAll(".card").forEach(c => c.setAttribute("aria-pressed", "true"));
 document.getElementById("reset").onclick = () => document.querySelectorAll(".card").forEach(c => c.setAttribute("aria-pressed", "false"));
