@@ -81,7 +81,8 @@ const GAMES = [
 ];
 const ROUND_KEY = "sd-round-since";
 const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
-let game = "detective", sort = "time", rows = [], since = Number(store.get(ROUND_KEY) || 0);
+const TAB_KEY = "sd-lb-tab";
+let game = store.get(TAB_KEY) || "", userPicked = !!game, sort = "time", rows = [], since = Number(store.get(ROUND_KEY) || 0);
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const medal = i => ["🥇", "🥈", "🥉"][i] || (i + 1);
@@ -96,11 +97,21 @@ qrScript.onload = () => { try { new QRCode($("qr"), { text: joinUrl, width: 192,
 document.head.appendChild(qrScript);
 
 function renderTabs() {
-  $("tabs").innerHTML = GAMES.map(g => `<button class="tab" aria-pressed="${g.id === game}" onclick="game='${g.id}';render()">${g.name}</button>`).join("");
+  $("tabs").innerHTML = GAMES.map(g => {
+    const n = g.id === "overall" ? 0 : perGame(g.id).length;
+    return `<button class="tab" aria-pressed="${g.id === game}" onclick="pickTab('${g.id}')">${g.name}${n ? ` <b>(${n})</b>` : ""}</button>`;
+  }).join("");
   $("s-time").setAttribute("aria-pressed", sort === "time");
   $("s-score").setAttribute("aria-pressed", sort === "score");
 }
 function setSort(s) { sort = s; render(); }
+function pickTab(id) { game = id; userPicked = true; store.set(TAB_KEY, id); render(); }
+/* first visit: open the tab of the game that most recently got a score */
+function autoTab() {
+  if (userPicked && GAMES.some(g => g.id === game)) return;
+  const ids = GAMES.map(g => g.id), latest = rows.filter(r => ids.includes(r[1]) && r[0] >= since).sort((a, b) => b[0] - a[0])[0];
+  game = latest ? latest[1] : "detective";
+}
 function newRound() { since = Date.now(); store.set(ROUND_KEY, since); render(); }
 function showAll() { since = 0; store.set(ROUND_KEY, 0); render(); }
 
@@ -145,12 +156,14 @@ async function load() {
   }
   try {
     rows = await Scores.list();
+    autoTab();
     $("status").textContent = `Live · updated ${clock(Date.now())}${since ? " · showing this round only" : ""}`;
   } catch (e) {
     $("status").textContent = "⚠️ Couldn't reach the score sheet. Retrying…";
   }
   render();
 }
+if (!game) game = "detective";
 render();
 load();
 setInterval(() => { if (window.Scores && Scores.enabled) load(); }, 5000);
