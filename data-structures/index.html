@@ -30,6 +30,8 @@ a.card:hover { border-color: #2f8f7f; transform: translateY(-2px); }
 .card .ic { font-size: 38px; flex: none; }
 .card h2 { margin: 0 0 4px; font-size: 19px; }
 .card p { margin: 0; color: #667085; font-size: 14px; line-height: 1.45; }
+.card .lockb { margin-left: auto; flex: none; font-size: 12px; font-weight: bold; background: #fff3d6; color: #8a6a1f; border-radius: 999px; padding: 6px 10px; white-space: nowrap; }
+.card .lockb + .go { margin-left: 8px; }
 .card .go { margin-left: auto; font-size: 22px; color: #2f8f7f; flex: none; }
 .card.soon { opacity: .6; }
 .card.soon .n { background: #9aa3b2; }
@@ -89,6 +91,12 @@ function update() {
   cards.querySelectorAll("a.card").forEach(c => c.classList.toggle("off", !ok));
   hint.textContent = ok ? `Playing as ${nm.value.trim()}. Your name will be on the leaderboard and the 🎡 Spin the Wheel line-up.` : "Type your name to unlock the games.";
 }
+/* 🔒 badge on games that need the "next games" code (see gate.js) */
+let nextOpen = false; try { nextOpen = localStorage.getItem("ds-unlocked-next") === "yes"; } catch (e) {}
+if (!nextOpen) cards.querySelectorAll('a[href^="term-clinic"], a[href^="data-word-lab"], a[href^="say-it"], a[href^="odd-one-out"]').forEach(a => {
+  const go = a.querySelector(".go"), b = document.createElement("span");
+  b.className = "lockb"; b.textContent = "🔒 Needs code"; a.insertBefore(b, go);
+});
 nm.value = get();
 nm.oninput = () => { set(nm.value.trim().slice(0, 24)); update(); };
 update();
